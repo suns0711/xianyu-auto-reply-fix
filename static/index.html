@@ -131,6 +131,12 @@
           <span>自动发货</span>
         </a>
       </div>
+      <div class="nav-item" data-menu-id="local-delivery">
+        <a href="javascript:void(0)" class="nav-link" onclick="showSection('local-delivery')">
+          <i class="bi bi-database"></i>
+          <span>发货数据</span>
+        </a>
+      </div>
       <div class="nav-item" data-menu-id="notification-channels">
         <a href="javascript:void(0)" class="nav-link" onclick="showSection('notification-channels')">
           <i class="bi bi-bell"></i>
@@ -1822,6 +1828,86 @@
                     <span>批量数据</span>
                     <span class="badge bg-warning" id="dataCards">0</span>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="local-delivery-section" class="content-section">
+      <div class="content-header">
+        <h2 class="mb-0"><i class="bi bi-database me-2"></i>发货数据</h2>
+        <p class="text-muted mb-0">按 SKU 和有效期返回授权码，同一有效期内的买家获得相同内容。</p>
+      </div>
+      <div class="content-body">
+        <div class="card mb-4">
+          <div class="card-body">
+            <div class="row g-3 align-items-end">
+              <div class="col-lg-7">
+                <label for="localDeliveryEndpoint" class="form-label">发货接口地址</label>
+                <div class="input-group">
+                  <input id="localDeliveryEndpoint" class="form-control" readonly>
+                  <button type="button" class="btn btn-outline-secondary" onclick="copyLocalDeliveryValue('endpoint')">复制</button>
+                </div>
+              </div>
+              <div class="col-lg-5">
+                <label for="localDeliveryKey" class="form-label">接口密钥 · X-Delivery-Key</label>
+                <div class="input-group">
+                  <input id="localDeliveryKey" type="password" class="form-control" readonly autocomplete="off">
+                  <button type="button" class="btn btn-outline-secondary" onclick="copyLocalDeliveryValue('key')">复制</button>
+                  <button type="button" class="btn btn-outline-secondary" onclick="rotateLocalDeliveryKey()">重置</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="row g-4">
+          <div class="col-xl-4">
+            <div class="card">
+              <div class="card-header"><h5 id="localDeliveryFormTitle" class="mb-0">添加数据</h5></div>
+              <div class="card-body">
+                <form id="localDeliveryForm">
+                  <div class="mb-3">
+                    <label for="localDeliverySku" class="form-label">SKU</label>
+                    <input id="localDeliverySku" class="form-control" required maxlength="100" placeholder="例如 monthly、yearly">
+                  </div>
+                  <div class="mb-3">
+                    <label for="localDeliveryContent" class="form-label">返回内容</label>
+                    <textarea id="localDeliveryContent" class="form-control" rows="5" required maxlength="10000" placeholder="授权码或完整发货文字"></textarea>
+                  </div>
+                  <div class="mb-3">
+                    <label for="localDeliveryFrom" class="form-label">开始时间（北京时间）</label>
+                    <input id="localDeliveryFrom" type="datetime-local" class="form-control" step="1">
+                  </div>
+                  <div class="mb-3">
+                    <label for="localDeliveryUntil" class="form-label">结束时间（北京时间）</label>
+                    <input id="localDeliveryUntil" type="datetime-local" class="form-control" step="1">
+                    <div class="form-text">时间留空不限；结束时刻不再有效。同一 SKU 的启用时段不能重叠。</div>
+                  </div>
+                  <div class="form-check form-switch mb-3">
+                    <input id="localDeliveryEnabled" type="checkbox" class="form-check-input" checked>
+                    <label for="localDeliveryEnabled" class="form-check-label">启用</label>
+                  </div>
+                  <div class="d-flex gap-2">
+                    <button id="localDeliverySave" type="submit" class="btn btn-primary">保存数据</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="resetLocalDeliveryForm()">取消编辑</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+          <div class="col-xl-8">
+            <div class="card">
+              <div class="card-header"><h5 class="mb-0">已配置数据</h5></div>
+              <div class="card-body">
+                <div id="localDeliveryError" class="alert alert-danger d-none" role="alert"></div>
+                <div class="table-responsive">
+                  <table class="table table-hover align-middle">
+                    <thead><tr><th>SKU / 返回内容</th><th>有效期（北京时间）</th><th>状态</th><th>操作</th></tr></thead>
+                    <tbody id="localDeliveryRows"><tr><td colspan="4" class="text-muted">尚未加载</td></tr></tbody>
+                  </table>
                 </div>
               </div>
             </div>
@@ -5149,6 +5235,44 @@
   <script src="/static/js/auto-relist.js?v=1.0.0"></script>
   <script src="/static/js/login-audit.js?v=1.0.0"></script>
   <script src="/static/js/ai-pause.js?v=1.0.0"></script>
+  <script src="/static/js/local-delivery.js?v=1.0.0"></script>
+
+  <div class="modal fade" id="localDeliveryConfigModal" tabindex="-1" aria-labelledby="localDeliveryConfigTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 id="localDeliveryConfigTitle" class="modal-title">API 卡券配置</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-muted">卡券类型选“API接口”，请求方法选 POST，将以下内容填入对应字段。</p>
+          <div class="mb-3">
+            <label for="localDeliveryConfigUrl" class="form-label">API 地址</label>
+            <div class="input-group">
+              <input id="localDeliveryConfigUrl" class="form-control" readonly>
+              <button type="button" class="btn btn-outline-secondary" onclick="copyLocalDeliveryField('localDeliveryConfigUrl')">复制</button>
+            </div>
+          </div>
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <label for="localDeliveryConfigHeaders" class="form-label mb-0">请求头</label>
+              <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copyLocalDeliveryField('localDeliveryConfigHeaders')">复制</button>
+            </div>
+            <textarea id="localDeliveryConfigHeaders" class="form-control font-monospace" rows="3" readonly></textarea>
+          </div>
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <label for="localDeliveryConfigParams" class="form-label mb-0">请求参数</label>
+              <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copyLocalDeliveryField('localDeliveryConfigParams')">复制</button>
+            </div>
+            <textarea id="localDeliveryConfigParams" class="form-control font-monospace" rows="3" readonly></textarea>
+          </div>
+          <label for="localDeliveryPreview" class="form-label">当前接口返回</label>
+          <pre id="localDeliveryPreview" class="border rounded p-3 text-wrap mb-0"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- 默认回复管理模态框 -->
   <div class="modal fade" id="defaultReplyModal" tabindex="-1" aria-labelledby="defaultReplyModalLabel" aria-hidden="true">

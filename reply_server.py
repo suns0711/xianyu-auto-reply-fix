@@ -1265,6 +1265,9 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
+from api_local_delivery import create_local_delivery_router
+app.include_router(create_local_delivery_router(db_manager, get_current_user))
+
 # 注册刮刮乐远程控制路由
 if CAPTCHA_ROUTER_AVAILABLE:
     app.include_router(captcha_router)

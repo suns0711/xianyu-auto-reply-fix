@@ -72,6 +72,8 @@ class OrderStatusHandler:
         self._pending_system_messages = {}
         # 待处理的红色提醒消息队列（用于延迟处理）{cookie_id: [message_info, ...]}
         self._pending_red_reminder_messages = {}
+        # 同一次关闭操作可能同时产生红色提醒和系统消息，记录已解析的通知归属。
+        self._resolved_cancelled_messages = []
         
         # 订单状态历史记录 {order_id: [status_history, ...]}
         # 用于退款撤销时回退到上一次状态
@@ -606,6 +608,8 @@ class OrderStatusHandler:
         if isinstance(nested_message, dict):
             candidates.append(nested_message.get('5'))
         candidates.append(message.get('5'))
+        if isinstance(nested_message, str):
+            candidates.append(message.get('4'))
 
         for raw_value in candidates:
             if raw_value is None:
@@ -667,6 +671,10 @@ class OrderStatusHandler:
         if not match_context.get('has_strong_match_key') and not match_context.get('sid'):
             return False
 
+        if self._find_resolved_cancelled_message(cookie_id, match_context):
+            logger.info(f"[{msg_time}] 【{cookie_id}】忽略已处理的同一次关闭通知: {context_label}")
+            return True
+
         candidates = self._find_recent_orders_for_match_context(
             cookie_id=cookie_id,
             match_context=match_context,
@@ -698,6 +706,17 @@ class OrderStatusHandler:
             context=f"{context_label} - {msg_time} - 按匹配键即时回填"
         )
         if success:
+            timestamp_ms = match_context.get('message_timestamp_ms')
+            if timestamp_ms:
+                with self._lock:
+                    self._resolved_cancelled_messages.append({
+                        **match_context,
+                        'cookie_id': cookie_id,
+                        'order_id': resolved_order_id,
+                        'buyer_id': resolved_order.get('buyer_id') or match_context.get('buyer_id'),
+                        'item_id': resolved_order.get('item_id') or match_context.get('item_id'),
+                        'timestamp': time.time(),
+                    })
             logger.info(
                 f"[{msg_time}] 【{cookie_id}】{context_label} 已直接回填到旧订单: "
                 f"order_id={resolved_order_id}"
@@ -708,6 +727,33 @@ class OrderStatusHandler:
                 f"order_id={resolved_order_id}"
             )
         return success
+
+    def _find_resolved_cancelled_message(self, cookie_id: str, match_context: Dict[str, Any]):
+        """两种关闭通知的事件时间须相差不超过一秒，不能只按会话去重。"""
+        timestamp_ms = match_context.get('message_timestamp_ms')
+        sid = match_context.get('sid')
+        if not timestamp_ms or not sid:
+            return None
+        now = time.time()
+        max_age = self.config.get('terminal_resolution_search_minutes', 30) * 60
+        with self._lock:
+            self._resolved_cancelled_messages = [
+                event for event in self._resolved_cancelled_messages
+                if now - event['timestamp'] < max_age
+            ]
+            for event in reversed(self._resolved_cancelled_messages):
+                if event['cookie_id'] != cookie_id or event.get('sid') != sid:
+                    continue
+                if abs(int(timestamp_ms) - int(event['message_timestamp_ms'])) > 1000:
+                    continue
+                if any(
+                    match_context.get(field) and event.get(field)
+                    and match_context[field] != event[field]
+                    for field in ('buyer_id', 'item_id')
+                ):
+                    continue
+                return event
+        return None
 
     def _should_bind_pending_terminal_message(self, pending_msg: Dict[str, Any], message: dict) -> bool:
         if not self._is_terminal_pending_status(pending_msg.get('new_status')):
@@ -1631,7 +1677,14 @@ class OrderStatusHandler:
                 )
                 if matched_index is not None:
                     candidate_msg = self._pending_system_messages[cookie_id][matched_index]
-                    if self._should_bind_pending_terminal_message(candidate_msg, message):
+                    resolved_cancelled = (
+                        candidate_msg.get('new_status') == 'cancelled'
+                        and self._find_resolved_cancelled_message(cookie_id, candidate_msg)
+                    )
+                    if resolved_cancelled and resolved_cancelled['order_id'] != order_id:
+                        discarded_msg = self._pending_system_messages[cookie_id].pop(matched_index)
+                        logger.info("丢弃已归属旧订单的重复关闭通知，避免更新新订单")
+                    elif self._should_bind_pending_terminal_message(candidate_msg, message):
                         pending_msg = self._pending_system_messages[cookie_id].pop(matched_index)
                         logger.info(
                             f"✅ 严格匹配到待处理的系统消息: {pending_msg['send_message']} "
@@ -1703,7 +1756,14 @@ class OrderStatusHandler:
                 )
                 if matched_index is not None:
                     candidate_msg = self._pending_red_reminder_messages[cookie_id][matched_index]
-                    if self._should_bind_pending_terminal_message(candidate_msg, message):
+                    resolved_cancelled = (
+                        candidate_msg.get('new_status') == 'cancelled'
+                        and self._find_resolved_cancelled_message(cookie_id, candidate_msg)
+                    )
+                    if resolved_cancelled and resolved_cancelled['order_id'] != order_id:
+                        discarded_msg = self._pending_red_reminder_messages[cookie_id].pop(matched_index)
+                        logger.info("丢弃已归属旧订单的重复关闭提醒，避免更新新订单")
+                    elif self._should_bind_pending_terminal_message(candidate_msg, message):
                         pending_msg = self._pending_red_reminder_messages[cookie_id].pop(matched_index)
                         logger.info(
                             f"✅ 严格匹配到待处理的红色提醒消息: {pending_msg['red_reminder']} "
