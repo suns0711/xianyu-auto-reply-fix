@@ -242,7 +242,7 @@
             </div>
             <div class="dashboard-announcement-slot" id="dashboardAnnouncementSlot" style="display: none;"></div>
           </div>
-          <div class="version-info d-flex gap-2">
+          <div class="version-info d-none">
             <span class="badge d-inline-flex align-items-center sponsor-pill" onclick="showSection('about')" title="赞助作者">
               <i class="bi bi-cup-hot"></i>
             </span>
@@ -1665,7 +1665,7 @@
             <div class="col-md-8">
               <div class="account-select-wrapper">
                 <select class="account-select" id="accountSelect" onchange="loadAccountKeywords()">
-                  <option value="">🔍 请选择一个账号开始配置...</option>
+                  <option value="">请选择账号</option>
                 </select>
               </div>
             </div>
@@ -3731,6 +3731,7 @@
                   <div class="mb-3">
                     <label class="form-label fw-bold">预设颜色</label>
                     <div class="d-flex flex-wrap gap-2">
+                      <button type="button" class="btn btn-sm color-preset" data-color="#16776b" style="background-color: #16776b; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="松绿色"></button>
                       <button type="button" class="btn btn-sm color-preset" data-color="#4f46e5" style="background-color: #4f46e5; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="靛蓝色"></button>
                       <button type="button" class="btn btn-sm color-preset" data-color="#7c3aed" style="background-color: #7c3aed; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="紫罗兰"></button>
                       <button type="button" class="btn btn-sm color-preset" data-color="#2563eb" style="background-color: #2563eb; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="蓝色"></button>
@@ -3747,8 +3748,8 @@
                   <div class="mb-3">
                     <label class="form-label fw-bold">自定义颜色</label>
                     <div class="d-flex align-items-center gap-2">
-                      <input type="color" class="form-control form-control-color" id="themeColorPicker" value="#4f46e5" title="选择主题颜色">
-                      <input type="text" class="form-control" id="themeColorHex" value="#4f46e5" style="width: 120px;" maxlength="7" placeholder="#4f46e5">
+                      <input type="color" class="form-control form-control-color" id="themeColorPicker" value="#16776b" title="选择主题颜色">
+                      <input type="text" class="form-control" id="themeColorHex" value="#16776b" style="width: 120px;" maxlength="7" placeholder="#16776b">
                     </div>
                     <small class="form-text text-muted">点击色块选择或直接输入颜色代码</small>
                   </div>
@@ -5231,6 +5232,7 @@
 
   <!-- JS依赖 -->
   <script src="/static/lib/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="/static/js/select-picker.js"></script>
   <script src="/static/js/app.js?v=1.2.10"></script>
   <script src="/static/js/auto-relist.js?v=1.0.0"></script>
   <script src="/static/js/login-audit.js?v=1.0.0"></script>

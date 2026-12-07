@@ -2313,6 +2313,10 @@ function clearKeywordCache() {
 // 【自动回复菜单】相关功能
 // ================================
 
+function syncAccountPicker() {
+    window.syncSelectPicker?.(document.getElementById('accountSelect'));
+}
+
 // 刷新账号列表（用于自动回复页面）
 async function refreshAccountList() {
     try {
@@ -2328,7 +2332,7 @@ async function refreshAccountList() {
     if (response.ok) {
         const accounts = await response.json();
         const select = document.getElementById('accountSelect');
-        select.innerHTML = '<option value="">🔍 请选择一个账号开始配置...</option>';
+        select.innerHTML = '<option value="">请选择账号</option>';
 
         // 为每个账号获取关键词数量
         const accountsWithKeywords = await Promise.all(
@@ -2365,7 +2369,7 @@ async function refreshAccountList() {
 
         // 渲染账号选项（显示所有账号，但标识禁用状态）
         if (accountsWithKeywords.length === 0) {
-        select.innerHTML = '<option value="">❌ 暂无账号，请先添加账号</option>';
+        select.innerHTML = '<option value="">暂无账号，请先添加账号</option>';
         return;
         }
 
@@ -2400,6 +2404,8 @@ async function refreshAccountList() {
         }
 
         option.textContent = `${icon} ${account.id}${status}`;
+        option.dataset.label = account.id;
+        option.dataset.status = account.keywordCount ? `${account.keywordCount} 个关键词` : '未配置关键词';
         select.appendChild(option);
         });
 
@@ -2426,6 +2432,8 @@ async function refreshAccountList() {
             }
 
             option.textContent = `${icon} ${account.id}${status}`;
+            option.dataset.label = account.id;
+            option.dataset.status = account.keywordCount ? `${account.keywordCount} 个关键词 · 已禁用` : '未配置关键词 · 已禁用';
             option.style.color = '#6b7280';
             option.style.fontStyle = 'italic';
             select.appendChild(option);
@@ -2440,6 +2448,7 @@ async function refreshAccountList() {
     console.error('刷新账号列表失败:', error);
     showToast('刷新账号列表失败', 'danger');
     } finally {
+    syncAccountPicker();
     toggleLoading(false);
     }
 }
@@ -2482,6 +2491,7 @@ async function refreshKeywordsList() {
 
 // 加载账号关键词
 async function loadAccountKeywords() {
+    syncAccountPicker();
     const accountId = document.getElementById('accountSelect').value;
     const keywordManagement = document.getElementById('keywordManagement');
 
@@ -6692,6 +6702,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initSidebarCollapse();
     // 初始化暗色模式
     initDarkMode();
+    syncAccountPicker();
     // 初始化账号保活诊断事件
     initAboutDiagnosticsEvents();
     // 加载系统版本号
@@ -10781,7 +10792,7 @@ document.addEventListener('DOMContentLoaded', function() {
         themeForm.addEventListener('submit', async function(e) {
             e.preventDefault();
 
-            const themeColor = document.getElementById('themeColorHex')?.value || '#4f46e5';
+            const themeColor = document.getElementById('themeColorHex')?.value || '#16776b';
 
             try {
                 await fetch(`${apiBase}/user-settings/theme_color`, {

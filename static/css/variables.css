@@ -2,9 +2,9 @@
    全局变量和基础样式
    ================================ */
 :root {
-    --primary-color: #4f46e5;
-    --primary-hover: #4338ca;
-    --primary-light: #6366f1;
+    --primary-color: #16776b;
+    --primary-hover: #105e54;
+    --primary-light: #43978c;
     --secondary-color: #6b7280;
     --success-color: #10b981;
     --danger-color: #ef4444;
