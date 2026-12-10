@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>闲鱼管理系统</title>
-  <link rel="icon" type="image/png" href="/static/favicon.png">
+  <link rel="icon" type="image/png" href="/static/favicon.png?v=fish-yellow">
   <!-- 防止主题闪烁：先隐藏页面，设置好主题后再显示 -->
   <style>
     html { visibility: hidden; }
@@ -33,10 +33,16 @@
       }
 
       var cachedThemeColor = localStorage.getItem('themeColor');
+      if (cachedThemeColor && cachedThemeColor.toLowerCase() === '#16776b') {
+        localStorage.removeItem('themeColor');
+        cachedThemeColor = null;
+      }
       if (/^#[0-9A-Fa-f]{6}$/.test(cachedThemeColor)) {
         document.documentElement.style.setProperty('--primary-color', cachedThemeColor);
         document.documentElement.style.setProperty('--primary-hover', adjustBrightness(cachedThemeColor, -20));
         document.documentElement.style.setProperty('--primary-light', adjustBrightness(cachedThemeColor, 40));
+        var rgb = cachedThemeColor.match(/[0-9a-f]{2}/gi).map(function(v) { return parseInt(v, 16); });
+        document.documentElement.style.setProperty('--primary-contrast', rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 150 ? '#242424' : '#fff');
       }
 
       var savedMode = localStorage.getItem('darkMode');
@@ -63,7 +69,7 @@
   <div class="sidebar" id="sidebar">
     <div class="sidebar-header">
       <a href="#" class="sidebar-brand">
-        <img src="/static/favicon.png" alt="Logo" height="24" class="me-2">
+        <img src="/static/favicon.png?v=fish-yellow" alt="小黄鱼" width="36" height="36" class="me-2">
         <span>闲鱼管理系统</span>
       </a>
       <button class="dark-mode-toggle" onclick="toggleDarkMode()" title="切换主题（浅色/深色/跟随系统）">
@@ -3731,7 +3737,7 @@
                   <div class="mb-3">
                     <label class="form-label fw-bold">预设颜色</label>
                     <div class="d-flex flex-wrap gap-2">
-                      <button type="button" class="btn btn-sm color-preset" data-color="#16776b" style="background-color: #16776b; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="松绿色"></button>
+                      <button type="button" class="btn btn-sm color-preset" data-color="#ffe60f" style="background-color: #ffe60f; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="闲鱼黄"></button>
                       <button type="button" class="btn btn-sm color-preset" data-color="#4f46e5" style="background-color: #4f46e5; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="靛蓝色"></button>
                       <button type="button" class="btn btn-sm color-preset" data-color="#7c3aed" style="background-color: #7c3aed; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="紫罗兰"></button>
                       <button type="button" class="btn btn-sm color-preset" data-color="#2563eb" style="background-color: #2563eb; width: 36px; height: 36px; border-radius: 8px; border: 2px solid transparent;" title="蓝色"></button>
@@ -3748,8 +3754,8 @@
                   <div class="mb-3">
                     <label class="form-label fw-bold">自定义颜色</label>
                     <div class="d-flex align-items-center gap-2">
-                      <input type="color" class="form-control form-control-color" id="themeColorPicker" value="#16776b" title="选择主题颜色">
-                      <input type="text" class="form-control" id="themeColorHex" value="#16776b" style="width: 120px;" maxlength="7" placeholder="#16776b">
+                      <input type="color" class="form-control form-control-color" id="themeColorPicker" value="#ffe60f" title="选择主题颜色">
+                      <input type="text" class="form-control" id="themeColorHex" value="#ffe60f" style="width: 120px;" maxlength="7" placeholder="#ffe60f">
                     </div>
                     <small class="form-text text-muted">点击色块选择或直接输入颜色代码</small>
                   </div>

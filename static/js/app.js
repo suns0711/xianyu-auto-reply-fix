@@ -101,6 +101,11 @@ function showSection(sectionName) {
         return;
     }
 
+    syncSidebarMenuGroups(sectionName);
+    if (window.innerWidth <= 768) {
+        document.getElementById('sidebar')?.classList.remove('show');
+    }
+
     // 如果已经是当前页面，避免重复切换导致闪烁
     if (targetSection.classList.contains('active')) {
         return;
@@ -270,6 +275,89 @@ function initSidebarCollapse() {
             body.classList.add('sidebar-collapsed');
         }
     }
+}
+
+// 将现有页面入口整理为两级菜单，保留原有点击事件和菜单权限。
+function initSidebarGroups() {
+    const sidebar = document.querySelector('#sidebar .sidebar-nav');
+    if (!sidebar || sidebar.querySelector('[data-sidebar-group]')) return;
+
+    const groups = [
+        { id: 'workspace', name: '工作台', icon: 'bi-speedometer2', items: ['dashboard', 'accounts'] },
+        { id: 'products', name: '商品与订单', icon: 'bi-box-seam', items: ['item-publish', 'items', 'orders'] },
+        { id: 'service', name: '客服与回复', icon: 'bi-chat-left-text', items: ['online-im', 'auto-reply', 'items-reply', 'message-filters', 'blacklist'] },
+        { id: 'delivery', name: '自动发货', icon: 'bi-truck', items: ['cards', 'auto-delivery', 'local-delivery'] },
+        { id: 'notifications', name: '消息通知', icon: 'bi-bell', items: ['notification-channels', 'message-notifications'] },
+        { id: 'system', name: '系统管理', icon: 'bi-gear', items: ['system-settings', 'about'] },
+        { id: 'admin', name: '管理员功能', icon: 'bi-shield-lock', items: ['user-management', 'logs', 'risk-control-logs', 'data-management'] }
+    ];
+
+    groups.forEach(config => {
+        const group = config.id === 'admin'
+            ? document.getElementById('adminMenuSection')
+            : document.createElement('div');
+        if (!group) return;
+        group.classList.add('sidebar-menu-group');
+        group.dataset.sidebarGroup = config.id;
+        group.querySelector('.nav-divider')?.remove();
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'sidebar-group-trigger';
+        trigger.title = config.name;
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.setAttribute('aria-controls', `sidebarSubmenu-${config.id}`);
+        trigger.innerHTML = `<i class="bi ${config.icon}" aria-hidden="true"></i>
+            <span class="sidebar-group-label">${config.name}</span>
+            <i class="bi bi-chevron-down sidebar-group-arrow" aria-hidden="true"></i>`;
+        trigger.addEventListener('click', () => toggleSidebarGroup(group));
+
+        const submenu = document.createElement('div');
+        submenu.id = `sidebarSubmenu-${config.id}`;
+        submenu.className = 'sidebar-submenu';
+        submenu.hidden = true;
+        config.items.forEach(id => {
+            const item = sidebar.querySelector(`.nav-item[data-menu-id="${id}"]`);
+            if (item) submenu.appendChild(item);
+        });
+        group.append(trigger, submenu);
+        if (config.id !== 'admin') sidebar.appendChild(group);
+    });
+
+    applyMenuSettings();
+}
+
+function toggleSidebarGroup(group) {
+    const sidebar = document.getElementById('sidebar');
+    const trigger = group.querySelector('.sidebar-group-trigger');
+    const submenu = group.querySelector('.sidebar-submenu');
+    let expanded = trigger.getAttribute('aria-expanded') !== 'true';
+    if (sidebar.classList.contains('collapsed')) {
+        sidebar.classList.remove('collapsed');
+        document.body.classList.remove('sidebar-collapsed');
+        localStorage.setItem('sidebarCollapsed', 'false');
+        expanded = true;
+    }
+    trigger.setAttribute('aria-expanded', String(expanded));
+    submenu.hidden = !expanded;
+}
+
+function syncSidebarMenuGroups(sectionName) {
+    const sidebar = document.querySelector('#sidebar .sidebar-nav');
+    if (!sidebar) return;
+    const activeLink = sectionName
+        ? sidebar.querySelector(`.nav-item[data-menu-id="${sectionName}"] .nav-link`)
+        : sidebar.querySelector('.nav-link.active');
+    const activeGroup = activeLink?.closest('[data-sidebar-group]');
+    sidebar.querySelectorAll('[data-sidebar-group]').forEach(group => {
+        const items = [...group.querySelectorAll('.nav-item[data-menu-id]')];
+        group.hidden = !items.some(item => item.style.display !== 'none');
+        group.classList.toggle('has-active', group === activeGroup);
+        if (group === activeGroup && !group.hidden) {
+            group.querySelector('.sidebar-group-trigger').setAttribute('aria-expanded', 'true');
+            group.querySelector('.sidebar-submenu').hidden = false;
+        }
+    });
 }
 
 // ================================
@@ -6700,6 +6788,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // 初始化侧边栏折叠状态
     initSidebarCollapse();
+    initSidebarGroups();
     // 初始化暗色模式
     initDarkMode();
     syncAccountPicker();
@@ -8848,10 +8937,17 @@ function renderCardsList(cards) {
         break;
     }
 
-    // 状态标签
-    const statusBadge = card.enabled ?
-        '<span class="badge bg-success">启用</span>' :
-        '<span class="badge bg-secondary">禁用</span>';
+    // 卡券启停开关
+    const statusSwitch = `
+        <div class="form-check form-switch card-status-switch" title="${card.enabled ? '点击禁用' : '点击启用'}">
+            <input class="form-check-input" type="checkbox" role="switch"
+                id="cardEnabled-${card.id}" ${card.enabled ? 'checked' : ''}
+                aria-label="${escapeHtml(card.name)}启停"
+                aria-checked="${Boolean(card.enabled)}"
+                onchange="toggleCardStatus(${card.id}, this)">
+            <label class="form-check-label" for="cardEnabled-${card.id}">${card.enabled ? '已开启' : '已关闭'}</label>
+        </div>
+    `;
 
     // 数据量显示
     let dataCount = '-';
@@ -8890,7 +8986,7 @@ function renderCardsList(cards) {
         <td>${specDisplay}</td>
         <td>${dataCount}</td>
         <td>${delayDisplay}</td>
-        <td>${statusBadge}</td>
+        <td>${statusSwitch}</td>
         <td>
         <small class="text-muted">${formatDateTime(card.created_at)}</small>
         </td>
@@ -8898,9 +8994,6 @@ function renderCardsList(cards) {
         <div class="btn-group" role="group">
             <button class="btn btn-sm btn-outline-primary" onclick="editCard(${card.id})" title="编辑">
             <i class="bi bi-pencil"></i>
-            </button>
-            <button class="btn btn-sm btn-outline-info" onclick="testCard(${card.id})" title="测试">
-            <i class="bi bi-play"></i>
             </button>
             <button class="btn btn-sm btn-outline-danger" onclick="deleteCard(${card.id})" title="删除">
             <i class="bi bi-trash"></i>
@@ -8911,6 +9004,40 @@ function renderCardsList(cards) {
 
     tbody.appendChild(tr);
     });
+}
+
+// 直接更新卡券启用状态
+async function toggleCardStatus(cardId, toggle) {
+    const enabled = toggle.checked;
+    const container = toggle.closest('.card-status-switch');
+    const label = container.querySelector('.form-check-label');
+    toggle.disabled = true;
+    container.setAttribute('aria-busy', 'true');
+    label.textContent = '保存中…';
+
+    try {
+        const response = await fetch(`${apiBase}/cards/${cardId}`, {
+            method: 'PUT',
+            headers: {
+                'Authorization': `Bearer ${authToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ enabled })
+        });
+        if (!response.ok) {
+            throw new Error('卡券状态保存失败，请重试');
+        }
+        showToast(enabled ? '卡券已开启' : '卡券已关闭', 'success');
+    } catch (error) {
+        toggle.checked = !enabled;
+        showToast(error.message || '卡券状态保存失败，请重试', 'danger');
+    } finally {
+        toggle.setAttribute('aria-checked', String(toggle.checked));
+        label.textContent = toggle.checked ? '已开启' : '已关闭';
+        container.title = toggle.checked ? '点击禁用' : '点击启用';
+        container.removeAttribute('aria-busy');
+        toggle.disabled = false;
+    }
 }
 
 // 更新卡券统计
@@ -9574,10 +9701,19 @@ function renderDeliveryRulesList(rules) {
     rules.forEach(rule => {
     const tr = document.createElement('tr');
 
-    // 状态标签
-    const statusBadge = rule.enabled ?
-        '<span class="badge bg-success">启用</span>' :
-        '<span class="badge bg-secondary">禁用</span>';
+    // 与卡券页一致的启停开关
+    const statusSwitch = `
+        <div class="form-check form-switch card-status-switch delivery-rule-status-switch"
+            title="${rule.enabled ? '点击禁用' : '点击启用'}">
+            <input class="form-check-input" type="checkbox" role="switch"
+                id="deliveryRuleEnabled-${rule.id}" ${rule.enabled ? 'checked' : ''}
+                data-delivery-count="${rule.delivery_count ?? 1}"
+                aria-label="${escapeHtml(rule.keyword)}发货规则启停"
+                aria-checked="${Boolean(rule.enabled)}"
+                onchange="toggleDeliveryRuleStatus(${rule.id}, this)">
+            <label class="form-check-label" for="deliveryRuleEnabled-${rule.id}">${rule.enabled ? '已开启' : '已关闭'}</label>
+        </div>
+    `;
 
     // 卡券类型标签
     let cardTypeBadge = '<span class="badge bg-secondary">未知</span>';
@@ -9617,7 +9753,7 @@ function renderDeliveryRulesList(rules) {
         <td>${cardTypeBadge}</td>
         <!-- 隐藏发货数量列 -->
         <!-- <td><span class="badge bg-info">${rule.delivery_count || 1}</span></td> -->
-        <td>${statusBadge}</td>
+        <td>${statusSwitch}</td>
         <td>
         <span class="badge bg-warning">${rule.delivery_times || 0}</span>
         </td>
@@ -9625,9 +9761,6 @@ function renderDeliveryRulesList(rules) {
         <div class="btn-group" role="group">
             <button class="btn btn-sm btn-outline-primary" onclick="editDeliveryRule(${rule.id})" title="编辑">
             <i class="bi bi-pencil"></i>
-            </button>
-            <button class="btn btn-sm btn-outline-info" onclick="testDeliveryRule(${rule.id})" title="测试">
-            <i class="bi bi-play"></i>
             </button>
             <button class="btn btn-sm btn-outline-danger" onclick="deleteDeliveryRule(${rule.id})" title="删除">
             <i class="bi bi-trash"></i>
@@ -9638,6 +9771,49 @@ function renderDeliveryRulesList(rules) {
 
     tbody.appendChild(tr);
     });
+}
+
+// 直接更新发货规则状态，保留原有每单发货数量
+async function toggleDeliveryRuleStatus(ruleId, toggle) {
+    const enabled = toggle.checked;
+    const container = toggle.closest('.delivery-rule-status-switch');
+    const label = container.querySelector('.form-check-label');
+    toggle.disabled = true;
+    container.setAttribute('aria-busy', 'true');
+    label.textContent = '保存中…';
+
+    try {
+        const response = await fetch(`${apiBase}/delivery-rules/${ruleId}`, {
+            method: 'PUT',
+            headers: {
+                'Authorization': `Bearer ${authToken}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                enabled,
+                delivery_count: Number(toggle.dataset.deliveryCount) || 1
+            })
+        });
+        if (!response.ok) {
+            throw new Error('发货规则状态保存失败，请重试');
+        }
+        showToast(enabled ? '发货规则已开启' : '发货规则已关闭', 'success');
+    } catch (error) {
+        toggle.checked = !enabled;
+        showToast(error.message || '发货规则状态保存失败，请重试', 'danger');
+    } finally {
+        toggle.setAttribute('aria-checked', String(toggle.checked));
+        label.textContent = toggle.checked ? '已开启' : '已关闭';
+        container.title = toggle.checked ? '点击禁用' : '点击启用';
+        container.removeAttribute('aria-busy');
+        toggle.disabled = false;
+        const activeRules = document.getElementById('activeRules');
+        if (activeRules) {
+            activeRules.textContent = document.querySelectorAll(
+                '#deliveryRulesTableBody .delivery-rule-status-switch input[aria-checked="true"]'
+            ).length;
+        }
+    }
 }
 
 // 更新发货统计
@@ -10361,6 +10537,9 @@ async function loadUserSettings() {
                 updatePresetSelection(color);
             } else {
                 localStorage.removeItem('themeColor');
+                ['--primary-color', '--primary-hover', '--primary-light', '--primary-contrast'].forEach(
+                    property => document.documentElement.style.removeProperty(property)
+                );
             }
         }
     } catch (error) {
@@ -10370,9 +10549,12 @@ async function loadUserSettings() {
 
 // 应用主题颜色（支持任意十六进制颜色）
 function applyThemeColor(color) {
-    if (!color || !color.startsWith('#')) return;
+    if (!/^#[0-9a-f]{6}$/i.test(color)) return;
 
     document.documentElement.style.setProperty('--primary-color', color);
+    const rgb = color.match(/[0-9a-f]{2}/gi).map(value => parseInt(value, 16));
+    document.documentElement.style.setProperty('--primary-contrast',
+        rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 > 150 ? '#242424' : '#fff');
 
     // 计算hover颜色（稍微深一点）
     const hoverColor = adjustBrightness(color, -20);
@@ -10688,6 +10870,13 @@ function applyMenuSettings() {
         }
     });
 
+    // 两级菜单按最靠前的子菜单排序，子菜单保留用户设置的顺序。
+    sidebar.querySelectorAll('[data-sidebar-group]').forEach(group => {
+        const orders = [...group.querySelectorAll('.nav-item[data-menu-id]')]
+            .map(item => Number(item.style.order || 0));
+        group.style.order = orders.length ? Math.min(...orders) : 100;
+    });
+
     // 确保管理员菜单区块在普通菜单之后（order: 100）
     const adminSection = document.getElementById('adminMenuSection');
     if (adminSection) {
@@ -10708,6 +10897,7 @@ function applyMenuSettings() {
     if (logoutItem) {
         logoutItem.style.order = 999;
     }
+    syncSidebarMenuGroups();
 }
 
 // 兼容旧函数名
@@ -10792,7 +10982,7 @@ document.addEventListener('DOMContentLoaded', function() {
         themeForm.addEventListener('submit', async function(e) {
             e.preventDefault();
 
-            const themeColor = document.getElementById('themeColorHex')?.value || '#16776b';
+            const themeColor = document.getElementById('themeColorHex')?.value || '#ffe60f';
 
             try {
                 await fetch(`${apiBase}/user-settings/theme_color`, {
