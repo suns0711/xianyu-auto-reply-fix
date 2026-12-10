@@ -288,15 +288,11 @@ function initSidebarGroups() {
         { id: 'service', name: '客服与回复', icon: 'bi-chat-left-text', items: ['online-im', 'auto-reply', 'items-reply', 'message-filters', 'blacklist'] },
         { id: 'delivery', name: '自动发货', icon: 'bi-truck', items: ['cards', 'auto-delivery', 'local-delivery'] },
         { id: 'notifications', name: '消息通知', icon: 'bi-bell', items: ['notification-channels', 'message-notifications'] },
-        { id: 'system', name: '系统管理', icon: 'bi-gear', items: ['system-settings', 'about'] },
-        { id: 'admin', name: '管理员功能', icon: 'bi-shield-lock', items: ['user-management', 'logs', 'risk-control-logs', 'data-management'] }
+        { id: 'system', name: '系统管理', icon: 'bi-gear', items: ['system-settings'] }
     ];
 
     groups.forEach(config => {
-        const group = config.id === 'admin'
-            ? document.getElementById('adminMenuSection')
-            : document.createElement('div');
-        if (!group) return;
+        const group = document.createElement('div');
         group.classList.add('sidebar-menu-group');
         group.dataset.sidebarGroup = config.id;
         group.querySelector('.nav-divider')?.remove();
@@ -320,8 +316,15 @@ function initSidebarGroups() {
             const item = sidebar.querySelector(`.nav-item[data-menu-id="${id}"]`);
             if (item) submenu.appendChild(item);
         });
+        if (config.id === 'system') {
+            const adminSection = document.getElementById('adminMenuSection');
+            if (adminSection) {
+                adminSection.querySelector('.nav-divider')?.remove();
+                submenu.appendChild(adminSection);
+            }
+        }
         group.append(trigger, submenu);
-        if (config.id !== 'admin') sidebar.appendChild(group);
+        sidebar.appendChild(group);
     });
 
     applyMenuSettings();
@@ -3520,7 +3523,8 @@ function showToast(message, type = 'success') {
     }
     
     const toast = document.createElement('div');
-    toast.className = `toast align-items-center text-white bg-${type} border-0`;
+    toast.className = 'toast app-toast align-items-center border-0';
+    toast.dataset.type = type;
     toast.setAttribute('role', 'alert');
     toast.setAttribute('aria-live', 'assertive');
     toast.setAttribute('aria-atomic', 'true');
@@ -3535,7 +3539,7 @@ function showToast(message, type = 'success') {
 
     const closeButton = document.createElement('button');
     closeButton.type = 'button';
-    closeButton.className = 'btn-close btn-close-white me-2 m-auto';
+    closeButton.className = 'btn-close me-2 m-auto';
     closeButton.setAttribute('data-bs-dismiss', 'toast');
     closeButton.setAttribute('aria-label', 'Close');
 
@@ -10612,8 +10616,7 @@ const DEFAULT_MENU_ITEMS = [
     { id: 'message-notifications', name: '消息通知', icon: 'bi-chat-dots', required: false },
     { id: 'online-im', name: '在线客服', icon: 'bi-headset', required: false },
     { id: 'blacklist', name: '黑名单管理', icon: 'bi-person-x', required: false },
-    { id: 'system-settings', name: '系统设置', icon: 'bi-gear', required: true },
-    { id: 'about', name: '关于', icon: 'bi-info-circle', required: true }
+    { id: 'system-settings', name: '系统设置', icon: 'bi-gear', required: true }
 ];
 
 // 当前菜单设置
@@ -10873,7 +10876,7 @@ function applyMenuSettings() {
     // 两级菜单按最靠前的子菜单排序，子菜单保留用户设置的顺序。
     sidebar.querySelectorAll('[data-sidebar-group]').forEach(group => {
         const orders = [...group.querySelectorAll('.nav-item[data-menu-id]')]
-            .map(item => Number(item.style.order || 0));
+            .map(item => Number(item.style.order || 100));
         group.style.order = orders.length ? Math.min(...orders) : 100;
     });
 
@@ -17986,12 +17989,12 @@ function getOrderStatusClass(status) {
     const statusMap = {
         'processing': 'bg-warning text-dark',
         'pending_payment': 'bg-warning text-dark',
-        'pending_ship': 'bg-info text-white',
+        'pending_ship': 'bg-info',
         'partial_success': 'bg-primary-subtle text-primary-emphasis',
         'partial_pending_finalize': 'bg-warning-subtle text-warning-emphasis',
-        'shipped': 'bg-primary text-white',
-        'completed': 'bg-success text-white',
-        'success': 'bg-success text-white',
+        'shipped': 'bg-primary',
+        'completed': 'bg-success',
+        'success': 'bg-success',
         'refunding': 'bg-warning text-dark',
         'refund_cancelled': 'bg-info text-dark',
         'cancelled': 'bg-secondary text-white',

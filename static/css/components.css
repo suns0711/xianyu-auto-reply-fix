@@ -269,6 +269,31 @@
   backdrop-filter: blur(10px);
 }
 
+.toast.app-toast {
+  background: #ffe60f;
+  color: #292923;
+}
+
+.app-toast .toast-body {
+  min-width: 0;
+  flex: 1;
+  color: inherit;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.toast.app-toast .btn-close {
+  filter: none;
+  opacity: .65;
+  flex-shrink: 0;
+}
+
+.toast.app-toast .btn-close:hover,
+.toast.app-toast .btn-close:focus {
+  opacity: 1;
+}
+
 .btn-group .btn {
   margin-right: 0.25rem;
 }

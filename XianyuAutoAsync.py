@@ -4599,9 +4599,11 @@ class XianyuLive:
             return normalized_current in {None, '', 'unknown', 'processing', 'pending_payment'}
 
         if normalized_signal == 'shipped':
-            return normalized_current in {None, '', 'unknown', 'processing', 'pending_payment', 'pending_ship'}
+            return normalized_current in {None, '', 'unknown', 'processing', 'pending_payment', 'pending_ship', 'cancelled', 'completed'}
 
         if normalized_signal in {'completed', 'cancelled', 'refunding', 'refund_cancelled'}:
+            if normalized_signal == 'completed' and normalized_current == 'cancelled':
+                return True
             if not normalized_current or normalized_current == 'unknown':
                 return True
             return self._get_order_status_priority(normalized_signal) > self._get_order_status_priority(normalized_current)
@@ -4617,6 +4619,14 @@ class XianyuLive:
 
         if not force_refresh:
             return False
+        # 关闭状态只能由本次强刷中、订单ID已核对的接口当前状态纠正。
+        if normalized_current == 'cancelled':
+            return (
+                normalized_source == 'structured_response'
+                and normalized_incoming in {'pending_ship', 'shipped', 'completed'}
+            )
+        if normalized_current == 'completed':
+            return normalized_source == 'structured_response' and normalized_incoming == 'shipped'
         if normalized_current != 'shipped' or normalized_incoming != 'pending_ship':
             return False
         if normalized_source not in {'selector', 'button'}:
@@ -5361,7 +5371,7 @@ class XianyuLive:
             completed_markers = (
                 '[买家确认收货，交易成功]',
                 '[你已确认收货，交易成功]',
-                '买家确认收货',
+                '买家已确认收货',
                 '交易成功',
             )
             shipped_markers = (
@@ -11972,7 +11982,7 @@ class XianyuLive:
                         ):
                             order_status_to_save = normalized_incoming_order_status
                             logger.warning(
-                                f"【{self.cookie_id}】检测到可疑已发货状态，允许强刷后的结构化待发货结果纠偏: "
+                                f"【{self.cookie_id}】采用强刷后的可信订单详情纠正状态: "
                                 f"order_id={order_id}, current={current_order_status}, incoming={order_status}, "
                                 f"source={order_status_source}"
                             )

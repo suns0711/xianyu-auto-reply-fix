@@ -326,11 +326,11 @@ class OrderStatusHandler:
             return 'refund_cancelled'
         if '退款中' in normalized or '退货退款' in normalized or '退款关闭' in normalized:
             return 'refunding'
-        if '买家确认收货' in normalized:
+        if '买家已确认收货' in normalized or '交易成功' in normalized:
             return 'completed'
         if '快给ta一个评价吧' in normalized:
             return 'completed'
-        if '已发货_卖家' in normalized or '等待买家收货' in normalized:
+        if '已发货' in normalized or '等待买家收货' in normalized or '待买家确认收货' in normalized:
             return 'shipped'
         if '付款完成待发货' in normalized or 'trade_paid_done_seller' in lowered:
             return 'pending_ship'
@@ -624,23 +624,9 @@ class OrderStatusHandler:
 
         return None
 
-    def _get_terminal_resolution_candidate_statuses(self) -> list:
-        return [
-            'processing',
-            'pending_ship',
-            'partial_success',
-            'partial_pending_finalize',
-            'shipped',
-            'completed',
-            'refunding',
-        ]
-
     def _find_recent_orders_for_match_context(self, cookie_id: str, match_context: Dict[str, Any],
-                                              statuses: list, exclude_order_id: str = None,
-                                              allow_sid_only: bool = False) -> list:
-        # allow_sid_only: 轻量红色提醒（如"交易关闭"）只带会话 sid，不带 buyer/item；
-        # sid 本身已能定位到一条会话（买家×商品），配合调用方的"唯一候选"约束足够安全。
-        if not match_context.get('has_strong_match_key') and not (allow_sid_only and match_context.get('sid')):
+                                              statuses: list, exclude_order_id: str = None) -> list:
+        if not match_context.get('has_strong_match_key'):
             return []
 
         try:
@@ -661,72 +647,6 @@ class OrderStatusHandler:
                 f"cookie_id={cookie_id}, {self._format_pending_match_context(match_context)}, error={e}"
             )
             return []
-
-    def _try_resolve_cancelled_message_without_order_id(self, cookie_id: str, msg_time: str, new_status: str,
-                                                        context_label: str, match_context: Dict[str, Any]) -> bool:
-        if new_status != 'cancelled':
-            return False
-        # 强匹配键（sid+buyer+item）或至少有 sid 才尝试回填；
-        # sid 单键场景由"唯一候选"约束兜底，命中多个候选时仍走待处理队列
-        if not match_context.get('has_strong_match_key') and not match_context.get('sid'):
-            return False
-
-        if self._find_resolved_cancelled_message(cookie_id, match_context):
-            logger.info(f"[{msg_time}] 【{cookie_id}】忽略已处理的同一次关闭通知: {context_label}")
-            return True
-
-        candidates = self._find_recent_orders_for_match_context(
-            cookie_id=cookie_id,
-            match_context=match_context,
-            statuses=self._get_terminal_resolution_candidate_statuses(),
-            allow_sid_only=True
-        )
-
-        if not candidates:
-            return False
-
-        if len(candidates) > 1:
-            logger.warning(
-                f"[{msg_time}] 【{cookie_id}】{context_label} 无法直接回填旧订单，命中过多候选: "
-                f"count={len(candidates)}, {self._format_pending_match_context(match_context)}"
-            )
-            return False
-
-        resolved_order = candidates[0]
-        resolved_order_id = resolved_order.get('order_id')
-        logger.info(
-            f"[{msg_time}] 【{cookie_id}】{context_label} 命中唯一旧订单，直接回填关闭状态: "
-            f"order_id={resolved_order_id}, current_status={resolved_order.get('order_status')}"
-        )
-
-        success = self.update_order_status(
-            order_id=resolved_order_id,
-            new_status=new_status,
-            cookie_id=cookie_id,
-            context=f"{context_label} - {msg_time} - 按匹配键即时回填"
-        )
-        if success:
-            timestamp_ms = match_context.get('message_timestamp_ms')
-            if timestamp_ms:
-                with self._lock:
-                    self._resolved_cancelled_messages.append({
-                        **match_context,
-                        'cookie_id': cookie_id,
-                        'order_id': resolved_order_id,
-                        'buyer_id': resolved_order.get('buyer_id') or match_context.get('buyer_id'),
-                        'item_id': resolved_order.get('item_id') or match_context.get('item_id'),
-                        'timestamp': time.time(),
-                    })
-            logger.info(
-                f"[{msg_time}] 【{cookie_id}】{context_label} 已直接回填到旧订单: "
-                f"order_id={resolved_order_id}"
-            )
-        else:
-            logger.warning(
-                f"[{msg_time}] 【{cookie_id}】{context_label} 命中旧订单但回填失败，保留待处理逻辑: "
-                f"order_id={resolved_order_id}"
-            )
-        return success
 
     def _find_resolved_cancelled_message(self, cookie_id: str, match_context: Dict[str, Any]):
         """两种关闭通知的事件时间须相差不超过一秒，不能只按会话去重。"""
@@ -756,6 +676,10 @@ class OrderStatusHandler:
         return None
 
     def _should_bind_pending_terminal_message(self, pending_msg: Dict[str, Any], message: dict) -> bool:
+        if pending_msg.get('new_status') == 'cancelled':
+            pending_order_id = self.extract_order_id(pending_msg.get('message') or {})
+            if not pending_order_id or pending_order_id != self.extract_order_id(message):
+                return False
         if not self._is_terminal_pending_status(pending_msg.get('new_status')):
             return True
 
@@ -1329,21 +1253,15 @@ class OrderStatusHandler:
             # 提取订单ID
             order_id = self.extract_order_id(message)
             if not order_id:
+                if new_status == 'cancelled':
+                    logger.warning(f'[{msg_time}] 【{cookie_id}】关闭通知缺少订单ID，跳过状态更新')
+                    return False
                 # 如果无法提取订单ID，根据配置决定是否添加到待处理队列
                 if not self.config.get('use_pending_queue', True):
                     logger.error(f'[{msg_time}] 【{cookie_id}】{send_message}，无法提取订单ID且未启用待处理队列，跳过处理')
                     return False
 
                 pending_match_context = self._normalize_pending_match_context(message=message, match_context=match_context)
-                if self._try_resolve_cancelled_message_without_order_id(
-                    cookie_id=cookie_id,
-                    msg_time=msg_time,
-                    new_status=new_status,
-                    context_label=send_message,
-                    match_context=pending_match_context
-                ):
-                    return True
-
                 logger.info(f'[{msg_time}] 【{cookie_id}】{send_message}，暂时无法提取订单ID，添加到待处理队列')
                 
                 # 创建一个临时的订单ID占位符，用于标识这个待处理的状态更新
@@ -1441,59 +1359,8 @@ class OrderStatusHandler:
             # 提取订单ID
             order_id = self.extract_order_id(message)
             if not order_id:
-                # 如果无法提取订单ID，根据配置决定是否添加到待处理队列
-                if not self.config.get('use_pending_queue', True):
-                    logger.error(f'[{msg_time}] 【{cookie_id}】交易关闭，无法提取订单ID且未启用待处理队列，跳过处理')
-                    return False
-
-                pending_match_context = self._normalize_pending_match_context(message=message, match_context=match_context)
-                if self._try_resolve_cancelled_message_without_order_id(
-                    cookie_id=cookie_id,
-                    msg_time=msg_time,
-                    new_status='cancelled',
-                    context_label='交易关闭',
-                    match_context=pending_match_context
-                ):
-                    return True
-
-                logger.info(f'[{msg_time}] 【{cookie_id}】交易关闭，暂时无法提取订单ID，添加到待处理队列')
-                
-                # 创建一个临时的订单ID占位符，用于标识这个待处理的状态更新
-                temp_order_id = f"temp_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
-                
-                # 添加到待处理队列，使用特殊标记
-                self._add_to_pending_updates(
-                    order_id=temp_order_id,
-                    new_status='cancelled',
-                    cookie_id=cookie_id,
-                    context=f"交易关闭 - 用户{user_id} - {msg_time} - 等待订单ID提取"
-                )
-                
-                # 添加到待处理的红色提醒消息队列
-                if cookie_id not in self._pending_red_reminder_messages:
-                    self._pending_red_reminder_messages[cookie_id] = []
-
-                self._pending_red_reminder_messages[cookie_id].append({
-                    'message': message,
-                    'red_reminder': red_reminder,
-                    'user_id': user_id,
-                    'cookie_id': cookie_id,
-                    'msg_time': msg_time,
-                    'new_status': 'cancelled',
-                    'temp_order_id': temp_order_id,
-                    'message_hash': pending_match_context.get('message_hash'),
-                    'sid': pending_match_context.get('sid'),
-                    'buyer_id': pending_match_context.get('buyer_id'),
-                    'item_id': pending_match_context.get('item_id'),
-                    'message_timestamp_ms': self._extract_message_timestamp_ms(message),
-                    'timestamp': time.time()  # 添加时间戳用于清理
-                })
-                logger.info(
-                    f"[{msg_time}] 【{cookie_id}】交易关闭已进入严格待处理队列: "
-                    f"{self._format_pending_match_context(pending_match_context)}"
-                )
-                
-                return True
+                logger.warning(f'[{msg_time}] 【{cookie_id}】关闭通知缺少订单ID，跳过状态更新')
+                return False
             
             # 更新订单状态为已关闭
             success = self.update_order_status(
